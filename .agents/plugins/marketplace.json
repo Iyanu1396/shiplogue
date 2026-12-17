@@ -1,0 +1,10 @@
+{
+  "name": "shiplogue",
+  "interface": { "displayName": "Shiplogue" },
+  "plugins": [{
+    "name": "shiplogue",
+    "source": { "source": "local", "path": "./plugins/shiplogue-codex" },
+    "policy": { "installation": "AVAILABLE", "authentication": "ON_USE" },
+    "category": "Productivity"
+  }]
+}

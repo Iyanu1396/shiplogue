@@ -54,7 +54,8 @@ const CODEX_EVENTS = [
   "UserPromptSubmit",
   "PreToolUse",
   "PostToolUse",
-  "PostToolUseFailure",
+  "SessionEnd",
+  "PostModelRequest",
   "Stop",
   "SubagentStop",
   "PreCompact",
@@ -79,7 +80,7 @@ export function configFile(agent: HookAgent, home = os.homedir()): string {
     case "cursor":
       return path.join(home, ".cursor", "hooks.json");
     case "codex":
-      return path.join(home, ".codex", "hooks.json");
+      return path.join(home === os.homedir() && process.env.CODEX_HOME ? process.env.CODEX_HOME : path.join(home, ".codex"), "hooks.json");
   }
 }
 
@@ -150,7 +151,9 @@ function installClaudeLike(
 ): boolean {
   const hooks = isRecord(config.hooks) ? config.hooks : {};
   let changed = false;
-  for (const event of eventsFor(agent)) {
+  const events = options.uninstall && agent === "codex"
+    ? [...eventsFor(agent), "PostToolUseFailure"] : eventsFor(agent);
+  for (const event of events) {
     const groups = Array.isArray(hooks[event]) ? hooks[event] : [];
     if (options.uninstall) {
       const next: any[] = [];
@@ -179,7 +182,7 @@ function installClaudeLike(
     });
     if (!already) {
       groups.push({
-        hooks: [{ type: "command", command, timeout: 10 }],
+        hooks: [{ type: "command", command, timeout: agent === "codex" && event === "SessionEnd" ? 3 : 10 }],
       });
       hooks[event] = groups;
       changed = true;

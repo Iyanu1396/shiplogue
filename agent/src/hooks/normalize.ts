@@ -2,6 +2,7 @@
 // turns a host-specific JSON payload into AgentEventDraft values; the store is
 // the only writer. Hooks must stay fail-open and never block the agent.
 import * as path from "path";
+import { randomUUID } from "crypto";
 import { AgentActor, AgentEventDraft, AgentEventKind, AgentSource } from "../types";
 import { normalizeSlashes } from "../core";
 
@@ -177,11 +178,11 @@ function tokenMeta(payload: Payload): Record<string, string | number | boolean> 
     ["output_tokens", usage?.output_tokens ?? usage?.outputTokens ?? payload.output_tokens],
     [
       "cache_read_tokens",
-      usage?.cache_read_input_tokens ?? usage?.cacheReadInputTokens ?? payload.cache_read_tokens,
+      usage?.cached_input_tokens ?? usage?.cache_read_input_tokens ?? usage?.cacheReadInputTokens ?? payload.cache_read_tokens,
     ],
     [
       "cache_write_tokens",
-      usage?.cache_creation_input_tokens ??
+      usage?.cache_write_input_tokens ?? usage?.cache_creation_input_tokens ??
         usage?.cacheCreationInputTokens ??
         payload.cache_write_tokens,
     ],
@@ -274,6 +275,7 @@ function baseDraft(
       payload.conversationId,
       payload.thread_id,
       payload.threadId,
+      payload["thread-id"],
     ),
     sourceEventId: firstStr(
       payload.tool_use_id,
@@ -281,8 +283,6 @@ function baseDraft(
       payload.event_id,
       payload.eventId,
       payload.prompt_id,
-      payload.turn_id,
-      payload.turnId,
     ),
     workspaceRoot: root,
     kind,
@@ -406,7 +406,7 @@ function codexPatchDrafts(
   draft: AgentEventDraft,
 ): AgentEventDraft[] {
   const tool = obj(payload.tool_input ?? payload.toolInput);
-  const patch = firstStr(tool?.patch, payload.patch);
+  const patch = firstStr(tool?.patch, tool?.command, payload.patch);
   if (!patch) return [];
   const entries: Array<{ file: string; added: number; removed: number }> = [];
   let current: { file: string; added: number; removed: number } | undefined;
@@ -436,6 +436,10 @@ function normalizeCodex(
   event: string,
   ctx: NormalizeOptions,
 ): AgentEventDraft[] {
+  if (event === "PostModelRequest") {
+    // Each callback is a distinct model attempt, including retries in one turn.
+    return [{ ...baseDraft("codex", payload, event, "tool_result", ctx), sourceEventId: randomUUID() }];
+  }
   // `codex notify` passes a single JSON argument and currently emits
   // agent-turn-complete. Hooks use the same event names as Claude.
   const type = firstStr(payload.type) ?? event;
@@ -471,6 +475,8 @@ function normalizeCodex(
     switch (event) {
       case "SessionStart":
         return "session_start" as const;
+      case "SessionEnd":
+        return "session_end" as const;
       case "UserPromptSubmit":
         return "prompt" as const;
       case "PreToolUse":
@@ -491,9 +497,17 @@ function normalizeCodex(
   })();
   if (!kind) return [];
   const draft = baseDraft("codex", payload, event, kind, ctx);
-  if (kind === "tool_call" || kind === "tool_result") {
+  if (kind === "tool_result" && draft.meta?.tool === "apply_patch") {
     const patched = codexPatchDrafts(payload, draft);
     if (patched.length > 0) return patched;
+  }
+  if (kind === "tool_call" && draft.meta?.tool === "Bash") {
+    const call = withCommand(draft, payload);
+    return [call, { ...call, kind: "shell", sourceEventId: `${draft.sourceEventId ?? "shell"}:shell` }];
+  }
+  if (kind === "tool_call" && draft.meta?.tool === "apply_patch") {
+    // A patch contains file contents, not a shell command.
+    return [draft];
   }
   return [
     withText(

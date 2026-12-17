@@ -74,7 +74,7 @@ function statsText(stats: ActivityStats): string {
     `files touched: ${stats.filesTouched} · commits: ${stats.commits} (${stats.commitFiles} files) · uncommitted: ${stats.uncommittedFiles}`,
     `diff: +${stats.diff.additions} / -${stats.diff.deletions}`,
     `github: ${stats.github.prs} PRs · ${stats.github.issues} issues`,
-    `tokens: ${stats.tokens.input} in / ${stats.tokens.output} out / ${stats.tokens.total} total` +
+    `tokens: ${stats.tokens.input ?? "—"} in / ${stats.tokens.output ?? "—"} out / ${stats.tokens.total ?? "—"} total` +
       (stats.tokens.costUsd ? ` · est. $${stats.tokens.costUsd.toFixed(4)}` : ""),
     `sources: ${
       Object.entries(stats.bySource)
@@ -82,7 +82,7 @@ function statsText(stats: ActivityStats): string {
         .join(", ") || "none"
     }`,
     ...(stats.models.length
-      ? [`models: ${stats.models.map((model) => `${model.model} (${model.sessions} sessions, ${model.total} tokens, $${model.costUsd.toFixed(4)})`).join(", ")}`]
+      ? [`models: ${stats.models.map((model) => `${model.model} (${model.sessions} sessions, ${model.total ?? "—"} tokens, ${model.costUsd == null ? "—" : `$${model.costUsd.toFixed(4)}`})`).join(", ")}`]
       : []),
   ].join("\n");
 }

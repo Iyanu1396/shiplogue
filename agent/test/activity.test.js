@@ -8,6 +8,7 @@ const { execFileSync } = require("node:child_process");
 const { EventStore } = require("../dist/agent/src/events/store");
 const { eventsDir } = require("../dist/agent/src/config");
 const { gatherActivity } = require("../dist/agent/src/activity");
+const { normalizeHook } = require("../dist/agent/src/hooks/normalize");
 
 function tmpRepo() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "shiplogue-activity-"));
@@ -91,5 +92,46 @@ test("gatherActivity merges agent events with git activity and stats", async () 
     assert.equal(result.context.cursorPrompts[0].text, "Add a health endpoint");
     assert.equal(result.context.commits[0].subject, "feat: add activity source");
     assert.equal(result.context.agentSessions[0].source, "claude-code");
+  });
+});
+
+test("Codex activity counts calls once and preserves missing usage", async () => {
+  const repo = tmpRepo();
+  await withHome(async () => {
+    const store = new EventStore(eventsDir());
+    for (const kind of ["prompt", "response", "tool_call", "file_edit"]) {
+      store.append({ ts: new Date().toISOString(), source: "codex", sessionId: "s1",
+        workspaceRoot: repo, kind, actor: kind === "prompt" ? "user" : "agent",
+        ...(kind === "file_edit" ? { file: "a.ts" } : {}),
+        ...(kind === "prompt" ? { text: "Add activity" } : kind === "response" ? { text: "Done" } : {}),
+      });
+    }
+    const { stats } = await gatherActivity({ repoPath: repo, includeGitHub: false, includeIdePrompts: false });
+    assert.equal(stats.sessions, 1);
+    assert.equal(stats.prompts, 1);
+    assert.equal(stats.toolCalls, 1);
+    assert.equal(stats.filesTouched, 1);
+    assert.equal(stats.tokens.total, null);
+    assert.equal(stats.tokens.costUsd, null);
+    assert.deepEqual(stats.models, []);
+  });
+});
+
+test("Codex model request attempts retain reported usage", async () => {
+  const repo = tmpRepo();
+  await withHome(async () => {
+    const store = new EventStore(eventsDir());
+    const payload = { hook_event_name: "PostModelRequest", session_id: "s1", cwd: repo,
+      model: "codex-model", token_usage: { input_tokens: 10, output_tokens: 4,
+        cached_input_tokens: 6, cache_write_input_tokens: 0 } };
+    store.append(normalizeHook("codex", payload)[0]);
+    store.append(normalizeHook("codex", payload)[0]);
+    const { stats } = await gatherActivity({ repoPath: repo, includeGitHub: false, includeIdePrompts: false });
+    assert.equal(stats.tokens.total, 28);
+    assert.equal(stats.tokens.cacheRead, 12);
+    assert.equal(stats.tokens.cacheWrite, 0);
+    assert.equal(stats.tokens.costUsd, null);
+    assert.equal(stats.models[0].model, "codex-model");
+    assert.equal(stats.models[0].total, 28);
   });
 });

@@ -76,6 +76,7 @@ test("Codex install writes hooks.json and uninstall removes only ours", () => {
   installHooks("codex", { home, command: command("codex") });
   const config = JSON.parse(fs.readFileSync(file, "utf8"));
   assert.ok(config.hooks.UserPromptSubmit);
+  assert.equal(config.hooks.SessionEnd[0].hooks[0].timeout, 3);
   installHooks("codex", {
     home,
     command: command("codex"),

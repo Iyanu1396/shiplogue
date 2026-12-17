@@ -35,12 +35,12 @@ export interface ModelUsage {
   events: number;
   sessions: number;
   prompts: number;
-  input: number;
-  output: number;
-  cacheRead: number;
-  cacheWrite: number;
-  total: number;
-  costUsd: number;
+  input: number | null;
+  output: number | null;
+  cacheRead: number | null;
+  cacheWrite: number | null;
+  total: number | null;
+  costUsd: number | null;
 }
 
 export interface ActivityStats {
@@ -62,12 +62,12 @@ export interface ActivityStats {
   diff: { additions: number; deletions: number };
   github: { prs: number; issues: number };
   tokens: {
-    input: number;
-    output: number;
-    cacheRead: number;
-    cacheWrite: number;
-    total: number;
-    costUsd: number;
+    input: number | null;
+    output: number | null;
+    cacheRead: number | null;
+    cacheWrite: number | null;
+    total: number | null;
+    costUsd: number | null;
   };
   bySource: Record<string, number>;
   models: ModelUsage[];
@@ -109,62 +109,33 @@ function promptEvents(events: AgentEvent[]) {
 }
 
 function tokenStats(events: AgentEvent[]): ActivityStats["tokens"] {
-  const out = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0, costUsd: 0 };
-  for (const event of events) {
-    const meta = event.meta ?? {};
-    out.input += Number(meta.input_tokens ?? 0) || 0;
-    out.output += Number(meta.output_tokens ?? 0) || 0;
-    out.cacheRead += Number(meta.cache_read_tokens ?? 0) || 0;
-    out.cacheWrite += Number(meta.cache_write_tokens ?? 0) || 0;
-    out.total += Number(meta.total_tokens ?? 0) || 0;
-    out.costUsd += Number(meta.cost_usd ?? 0) || 0;
-  }
-  if (out.total === 0) out.total = out.input + out.output;
-  return out;
+  const sum = (key: string): number | null => {
+    const values = events.map((event) => event.meta?.[key])
+      .filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+    return values.length ? values.reduce((a, b) => a + b, 0) : null;
+  };
+  const input = sum("input_tokens");
+  const output = sum("output_tokens");
+  return {
+    input, output, cacheRead: sum("cache_read_tokens"), cacheWrite: sum("cache_write_tokens"),
+    total: sum("total_tokens") ?? (input !== null && output !== null ? input + output : null),
+    costUsd: sum("cost_usd"),
+  };
 }
 
-
 function modelStats(events: AgentEvent[]): ModelUsage[] {
-  const byModel = new Map<string, ModelUsage & { sessionIds: Set<string> }>();
+  const groups = new Map<string, AgentEvent[]>();
   for (const event of events) {
-    const meta = event.meta ?? {};
-    const raw = meta.model ?? meta.model_id ?? meta.modelId;
+    const raw = event.meta?.model ?? event.meta?.model_id ?? event.meta?.modelId;
     const model = typeof raw === "string" ? raw.trim() : "";
-    if (!model) continue;
-    let usage = byModel.get(model);
-    if (!usage) {
-      usage = {
-        model,
-        events: 0,
-        sessions: 0,
-        prompts: 0,
-        input: 0,
-        output: 0,
-        cacheRead: 0,
-        cacheWrite: 0,
-        total: 0,
-        costUsd: 0,
-        sessionIds: new Set<string>(),
-      };
-      byModel.set(model, usage);
-    }
-    usage.events += 1;
-    if (event.kind === "prompt") usage.prompts += 1;
-    if (event.sessionId) usage.sessionIds.add(event.sessionId);
-    usage.input += Number(meta.input_tokens ?? 0) || 0;
-    usage.output += Number(meta.output_tokens ?? 0) || 0;
-    usage.cacheRead += Number(meta.cache_read_tokens ?? 0) || 0;
-    usage.cacheWrite += Number(meta.cache_write_tokens ?? 0) || 0;
-    usage.total += Number(meta.total_tokens ?? 0) || 0;
-    usage.costUsd += Number(meta.cost_usd ?? 0) || 0;
+    if (model) groups.set(model, [...(groups.get(model) ?? []), event]);
   }
-  return [...byModel.values()]
-    .map(({ sessionIds, ...usage }) => ({
-      ...usage,
-      sessions: sessionIds.size,
-      total: usage.total || usage.input + usage.output,
-    }))
-    .sort((a, b) => b.events - a.events || a.model.localeCompare(b.model));
+  return [...groups].map(([model, items]) => ({
+    model, events: items.length,
+    sessions: new Set(items.map((event) => event.sessionId).filter(Boolean)).size,
+    prompts: items.filter((event) => event.kind === "prompt").length,
+    ...tokenStats(items),
+  })).sort((a, b) => b.events - a.events || a.model.localeCompare(b.model));
 }
 
 function mergePrompts(
@@ -265,11 +236,13 @@ export async function gatherActivity(
     until: until.toISOString(),
     events: events.length,
     sessions: sessions.size,
-    prompts: prompts.length,
+    prompts: mergePrompts(promptEvents(events.filter((event) => event.kind === "prompt")), idePrompts).length,
     responses: events.filter((event) => event.kind === "response").length,
-    toolCalls:
-      events.filter((event) => event.kind === "tool_call").length +
-      events.filter((event) => event.kind === "tool_result").length,
+    toolCalls: new Set(events
+      .filter((event) => event.kind === "tool_call" ||
+        (event.kind === "tool_result" && !["PostModelRequest", "PreCompact", "PostCompact"].includes(String(event.meta?.hook))))
+      .map((event) => event.sourceEventId
+        ? `${event.source}:${event.sessionId ?? ""}:${event.sourceEventId}` : event.id)).size,
     shells: events.filter((event) => event.kind === "shell").length,
     fileEdits: events.filter((event) => event.kind === "file_edit").length,
     fileReads: events.filter((event) => event.kind === "file_read").length,

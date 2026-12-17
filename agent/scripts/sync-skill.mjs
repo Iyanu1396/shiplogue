@@ -51,8 +51,41 @@ ${buildInstructions({ detail: "standard", tone: "neutral" })}
 `;
 
 const contentFor = (name, extra = "") => `${frontmatter(name)}\n${body}${extra}`;
+const codexPath = join(here, "..", "..", "plugins", "shiplogue-codex", "skills", "shiplogue-daily", "SKILL.md");
+const codexContent = `${frontmatter("shiplogue-daily")}
+<!-- Generated from extension/src/core/prompt.ts. Run npm run sync:skill after changing the shared rules. -->
+
+# Daily Shiplogue stand-up
+
+Use this session's model; no model API key is required. Run the CLI in the
+repository being summarized:
+
+1. Run \`npx -y @phenzic/shiplogue-agent@0.3.4 activity --json --repo .\`.
+2. Write a stand-up using only that activity and save the Markdown to a private
+   temporary file. Never invent work, files, dates, or completion claims.
+3. Run \`npx -y @phenzic/shiplogue-agent@0.3.4 save --file <path> --repo .\`
+   once. Show the saved draft and any quality suggestions. Remove the temporary
+   file when finished. Do not rewrite and save again unless asked.
+4. Only if the user requests Cloud sync, run
+   \`npx -y @phenzic/shiplogue-agent@0.3.4 cloud sync --date YYYY-MM-DD\`
+   with the saved draft's date. If Cloud is unconfigured, keep the draft local.
+   Do not read or print configuration or secrets.
+
+Optional Codex hooks can be installed separately for session capture; they are
+not part of this plugin.
+
+${buildInstructions({ detail: "standard", tone: "neutral" })
+  .replace(/^Before writing: call get_activity.*\n/m, "")
+  .replace(/^After writing: call save_standup.*\n/m, "")
+  .replace(/^If save_standup returns.*\n/m, "")
+  .replaceAll("returned by get_activity", "returned by the CLI")}
+`;
 const check = process.argv.includes("--check");
 if (check) {
+  if (readFileSync(codexPath, "utf8") !== codexContent) {
+    console.error(`Skill is stale: ${codexPath}\nRun: npm run sync:skill`);
+    process.exit(1);
+  }
   for (const skill of skills) {
     try {
       const existing = readFileSync(skill.path, "utf8");
@@ -67,6 +100,7 @@ if (check) {
     }
   }
 } else {
+  writeFileSync(codexPath, codexContent);
   for (const skill of skills) {
     writeFileSync(skill.path, contentFor(skill.name, skill.extra));
     console.log(`Wrote ${skill.path}`);

@@ -2,8 +2,8 @@ import { App } from "@modelcontextprotocol/ext-apps";
 
 type DraftStats = {
   sessions: number; prompts: number; toolCalls: number; commits: number; filesTouched: number;
-  tokens: { input: number; output: number; total: number; costUsd: number };
-  models: Array<{ model: string; sessions: number; total: number; costUsd: number }>;
+  tokens: { input: number | null; output: number | null; total: number | null; costUsd: number | null };
+  models: Array<{ model: string; sessions: number; total: number | null; costUsd: number | null }>;
   sources: Record<string, number>;
 };
 type DraftSummary = { date: string; revision: number; source?: string; stats?: DraftStats; quality?: { score: number } };
@@ -56,9 +56,9 @@ function renderStats(draft?: Draft) {
   $("stats").innerHTML = stats ? [
     ["Sessions", stats.sessions], ["Prompts", stats.prompts], ["Tool calls", stats.toolCalls],
     ["Commits", stats.commits], ["Files changed", stats.filesTouched],
-    ["Tokens", `${Math.round((stats.tokens.input + stats.tokens.output) / 100) / 10}k`],
-  ].map(([label, value]) => `<div class="kv"><span>${label}</span><b>${value}</b></div>`).join("") + `<div class="cost"><span>Estimated cost</span><b>$${stats.tokens.costUsd.toFixed(2)}</b></div>` : `<div class="empty">No stats yet.</div>`;
-  $("models").innerHTML = stats?.models?.length ? `<div class="models">${stats.models.map((model) => `<div class="model"><i></i><b>${esc(model.model)}</b><span>${model.sessions} sessions · ${Math.round(model.total / 100) / 10}k tok · $${model.costUsd.toFixed(2)}</span></div>`).join("")}</div>` : `<div class="empty">No model data.</div>`;
+    ["Tokens", stats.tokens.total == null ? "—" : `${Math.round(stats.tokens.total / 100) / 10}k`],
+  ].map(([label, value]) => `<div class="kv"><span>${label}</span><b>${value}</b></div>`).join("") + `<div class="cost"><span>Estimated cost</span><b>${stats.tokens.costUsd == null ? "—" : `$${stats.tokens.costUsd.toFixed(2)}`}</b></div>` : `<div class="empty">No stats yet.</div>`;
+  $("models").innerHTML = stats?.models?.length ? `<div class="models">${stats.models.map((model) => `<div class="model"><i></i><b>${esc(model.model)}</b><span>${model.sessions} sessions · ${model.total == null ? "—" : `${Math.round(model.total / 100) / 10}k`} tok · ${model.costUsd == null ? "—" : `$${model.costUsd.toFixed(2)}`}</span></div>`).join("")}</div>` : `<div class="empty">No model data.</div>`;
   $("sources").textContent = stats ? Object.keys(stats.sources).join(" · ") || "none" : "—";
 }
 function renderCloud() {
@@ -77,7 +77,7 @@ function renderDraft(draft: Draft) {
 function renderHistory() {
   const query = $<HTMLInputElement>("search").value.toLowerCase();
   const items = history.filter((item) => item.date.includes(query));
-  $("historyList").innerHTML = items.map((item) => `<div class="hist-item ${selected?.date === item.date ? "on" : ""}" data-date="${item.date}"><div class="d">${item.date}</div><div class="m">${item.source ?? "agent"} · ${item.stats ? `${Math.round((item.stats.tokens.input + item.stats.tokens.output) / 100) / 10}k tok · $${item.stats.tokens.costUsd.toFixed(2)}` : "no stats"}</div></div>`).join("") || `<div class="empty">No drafts yet.</div>`;
+  $("historyList").innerHTML = items.map((item) => `<div class="hist-item ${selected?.date === item.date ? "on" : ""}" data-date="${item.date}"><div class="d">${item.date}</div><div class="m">${item.source ?? "agent"} · ${item.stats ? `${item.stats.tokens.total == null ? "—" : `${Math.round(item.stats.tokens.total / 100) / 10}k`} tok · ${item.stats.tokens.costUsd == null ? "—" : `$${item.stats.tokens.costUsd.toFixed(2)}`}` : "no stats"}</div></div>`).join("") || `<div class="empty">No drafts yet.</div>`;
   document.querySelectorAll<HTMLElement>(".hist-item").forEach((el) => el.addEventListener("click", async () => {
     const date = el.dataset.date!;
     await selectDraft(date); renderHistory();

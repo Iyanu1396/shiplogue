@@ -1,0 +1,23 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "shiplogue",
+  "version": "0.3.4",
+  "description": "Write a daily stand-up from local coding activity using Codex.",
+  "author": { "name": "Shiplogue", "url": "https://shiplogue.dev" },
+  "homepage": "https://shiplogue.dev",
+  "repository": "https://github.com/Phenzic/shiplogue",
+  "license": "MIT",
+  "keywords": ["standup", "codex", "developer-productivity"],
+  "extensions": { "com.openai": { "interface": {
+    "displayName": "Shiplogue",
+    "shortDescription": "Turn local coding activity into a stand-up",
+    "longDescription": "Create and save a daily stand-up from local coding activity using the current Codex session.",
+    "developerName": "Shiplogue",
+    "category": "Productivity",
+    "capabilities": ["Read", "Write"],
+    "websiteURL": "https://shiplogue.dev",
+    "privacyPolicyURL": "https://shiplogue.dev/privacy",
+    "defaultPrompt": ["Write my daily Shiplogue stand-up"],
+    "logo": "./assets/logo.png"
+  } } }
+}

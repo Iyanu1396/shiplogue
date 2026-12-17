@@ -113,7 +113,7 @@ test("Codex UserPromptSubmit and apply_patch produce expected events", () => {
     tool_name: "apply_patch",
     tool_use_id: "t1",
     tool_input: {
-      patch: "*** Begin Patch\n*** Update File: src/a.ts\n@@\n-old\n+new\n+more\n*** End Patch",
+      command: "*** Begin Patch\n*** Update File: src/a.ts\n@@\n-old\n+new\n+more\n*** End Patch",
     },
   });
   assert.equal(files.length, 1);
@@ -134,6 +134,25 @@ test("Codex notify agent-turn-complete becomes prompt + response", () => {
   assert.equal(drafts[0].kind, "prompt");
   assert.equal(drafts[1].kind, "response");
   assert.equal(drafts[1].text, "Renamed it.");
+  assert.equal(drafts[0].sessionId, "th1");
+});
+
+test("Codex captures Bash as a tool call and shell event", () => {
+  const events = normalizeHook("codex", {
+    hook_event_name: "PreToolUse", tool_name: "Bash", tool_use_id: "t2",
+    tool_input: { command: "npm test" }, cwd: "/tmp/project",
+  });
+  assert.deepEqual(events.map((event) => event.kind), ["tool_call", "shell"]);
+  assert.equal(events[1].command, "npm test");
+  assert.notEqual(events[0].sourceEventId, events[1].sourceEventId);
+});
+
+test("Codex does not record patch contents on tool calls", () => {
+  const [event] = normalizeHook("codex", { hook_event_name: "PreToolUse", tool_name: "apply_patch",
+    tool_use_id: "patch1", tool_input: { command: "*** Begin Patch\nsecret content\n*** End Patch" } });
+  assert.equal(event.kind, "tool_call");
+  assert.equal(event.command, undefined);
+  assert.equal(event.text, undefined);
 });
 
 test("unknown hook events are ignored rather than throwing", () => {
